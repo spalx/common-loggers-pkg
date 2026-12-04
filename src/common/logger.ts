@@ -15,6 +15,13 @@ function lazyLogger(configFactory: () => LoggerOptions): Logger {
   });
 }
 
+const ERROR_LOG_FILE_MAX_BYTES = 20 * 1024 * 1024;
+const ERROR_LOG_FILE_COUNT = 5;
+
+function fieldsSuffix(fields: Record<string, unknown>): string {
+  return Object.keys(fields).length ? ': ' + JSON.stringify(fields) : '';
+}
+
 const logger = lazyLogger(() => ({
   format: winston.format.combine(
     winston.format.errors({ stack: true }),
@@ -30,13 +37,21 @@ const logger = lazyLogger(() => ({
       format: winston.format.combine(
         winston.format.timestamp(),
         winston.format.printf(({ timestamp, level, message, ...meta }) => {
-          return `[${timestamp}][${level.toUpperCase()}] ${message}${
-            Object.keys(meta).length ? ': ' + JSON.stringify(meta) : ''
-          }`;
+          return `[${timestamp}][${level.toUpperCase()}] ${message}${fieldsSuffix(meta)}`;
         })
       ),
     }),
-    new winston.transports.File({ filename: 'logs/error.log', level: 'error' }),
+    new winston.transports.File({
+      filename: 'logs/error.log',
+      level: 'error',
+      maxsize: ERROR_LOG_FILE_MAX_BYTES,
+      maxFiles: ERROR_LOG_FILE_COUNT,
+      tailable: true,
+      format: winston.format.printf(({ timestamp, level, message, stack, ...fields }) => {
+        const line = `[${timestamp}][${level.toUpperCase()}] ${message}${fieldsSuffix(fields)}`;
+        return stack ? `${line}\n${stack}` : line;
+      }),
+    }),
   ],
 }));
 
